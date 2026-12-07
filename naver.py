@@ -346,17 +346,25 @@ def _choose(page: Page, ed: Page | Frame, button_key: str, option_sel: str) -> N
     raise RuntimeError(f"툴바 메뉴 선택 실패: {button_key} → {option_sel}")
 
 
-def _uploadable(path: Path, tmp: Path, draft: Draft | None = None) -> Path:
-    ext = path.suffix.lower()
-    if ext in {".jpg", ".jpeg", ".png", ".webp", ".heic", ".heif"}:
-        import mosaic  # 얼굴 모자이크 (원본은 그대로, 사본을 올림)
+PHOTO_SIGNABLE = {".jpg", ".jpeg", ".png", ".webp", ".heic", ".heif", ".gif"}
 
-        boxes = draft.mosaic.get(path.name) if draft else None
+
+def _uploadable(path: Path, tmp: Path, draft: Draft | None = None) -> Path:
+    """올릴 파일 준비 (원본은 그대로, 필요하면 사본): 얼굴 모자이크 → 서명 → 형식 변환."""
+    import mosaic
+
+    name, ext = path.name, path.suffix.lower()
+    if ext in {".jpg", ".jpeg", ".png", ".webp", ".heic", ".heif"}:
+        boxes = draft.mosaic.get(name) if draft else None
         out = tmp / f"m_{path.stem}.jpg"
         n = mosaic.mosaic_file(path, out, boxes)
         if n:
             print(f"  모자이크 {n}곳: {path.name}", flush=True)
-            return out
+            path, ext = out, ".jpg"
+    if draft and draft.signature and ext in PHOTO_SIGNABLE and name not in draft.signed:
+        path = mosaic.sign_file(path, tmp / f"s_{Path(name).stem}{ext}", draft.signature)
+        print(f"  서명 넣음: {name}", flush=True)
+        ext = path.suffix.lower()
     if ext in {".jpg", ".jpeg", ".png", ".gif", ".mp4", ".mov", ".avi", ".m4v"}:
         return path
     out = tmp / (path.stem + ".jpg")  # HEIC/WEBP → JPG

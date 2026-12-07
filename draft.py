@@ -41,6 +41,9 @@ class Draft:
     # 얼굴 모자이크: {"파일명": [[x, y, w, h], ...]} (0~1 비율). 검수해서 정한 영역만 모자이크.
     # 목록에 없는 사진은 자동 검출된 얼굴을 전부 모자이크 (놓치는 것보다 과하게 가리는 쪽이 안전)
     mosaic: dict = field(default_factory=dict)
+    # 사진 정중앙 서명 글씨 (사용자 요청: 항상 가운데). 이미 서명이 들어 있는 사진은 signed 에 파일명 → 건너뜀
+    signature: str | None = "@hamimulso"
+    signed: list = field(default_factory=list)
 
     @classmethod
     def load(cls, path: Path) -> "Draft":

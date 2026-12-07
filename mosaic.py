@@ -1,4 +1,4 @@
-"""사진 속 사람 얼굴 자동 모자이크 (원본은 건드리지 않고 새 파일로 저장).
+﻿"""사진 속 사람 얼굴 자동 모자이크 (원본은 건드리지 않고 새 파일로 저장).
 
   python mosaic.py <사진 폴더 또는 파일...> [--out 미리보기폴더]
     → 얼굴 찾은 위치를 빨간 네모로 표시한 미리보기 저장 (검수용)
@@ -17,6 +17,7 @@ from PIL import Image, ImageOps
 MODEL = Path(__file__).parent / "models" / "face_detection_yunet_2023mar.onnx"
 SCORE = 0.6       # 얼굴 판정 기준 (낮을수록 많이 잡음)
 PAD = 0.35        # 얼굴 네모를 이만큼 넓혀서 모자이크 (머리카락·턱 포함)
+GIF_MAX = 19 * 1024 * 1024  # 16MB 업로드 성공, 25MB 실패 (실측)
 _det = None
 
 
@@ -82,6 +83,92 @@ def mosaic_file(src: Path, dst: Path, extra: list | None = None) -> int:
     dst.parent.mkdir(parents=True, exist_ok=True)
     img.save(dst, quality=92)
     return len(boxes)
+
+
+def _draw_signature(img: Image.Image, text: str) -> Image.Image:
+    """사진 정중앙에 서명 글씨 (폰 사진에 들어가는 @hamimulso 와 비슷하게: 흰 글씨 + 옅은 그림자)."""
+    from PIL import ImageDraw, ImageFont
+
+    base = img.convert("RGBA")
+    size = max(14, int(base.width * 0.017))
+    try:
+        font = ImageFont.truetype("arial.ttf", size)
+    except OSError:
+        font = ImageFont.load_default()
+    layer = Image.new("RGBA", base.size, (0, 0, 0, 0))
+    d = ImageDraw.Draw(layer)
+    l, t, r, b = d.textbbox((0, 0), text, font=font)
+    x, y = (base.width - (r - l)) // 2 - l, (base.height - (b - t)) // 2 - t
+    d.text((x + 1, y + 1), text, font=font, fill=(0, 0, 0, 90))
+    d.text((x, y), text, font=font, fill=(255, 255, 255, 220))
+    return Image.alpha_composite(base, layer)
+
+
+def _draw_signature_palette(p: Image.Image, text: str) -> None:
+    """색상표(P) 이미지에 서명을 직접 그림: 색상표에서 가장 흰색/검은색에 가까운 칸을 사용."""
+    from PIL import ImageDraw, ImageFont
+
+    pal = p.getpalette()[:768]
+    cols = [tuple(pal[i:i + 3]) for i in range(0, len(pal), 3)]
+    white = max(range(len(cols)), key=lambda i: sum(cols[i]))
+    dark = min(range(len(cols)), key=lambda i: sum(cols[i]))
+    size = max(14, int(p.width * 0.017))
+    try:
+        font = ImageFont.truetype("arial.ttf", size)
+    except OSError:
+        font = ImageFont.load_default()
+    d = ImageDraw.Draw(p)
+    l, t, r, b = d.textbbox((0, 0), text, font=font)
+    x, y = (p.width - (r - l)) // 2 - l, (p.height - (b - t)) // 2 - t
+    d.text((x + 1, y + 1), text, font=font, fill=dark)
+    d.text((x, y), text, font=font, fill=white)
+
+
+def sign_file(src: Path, dst: Path, text: str) -> Path:
+    """서명 넣은 사본 저장 (GIF 는 모든 장면에, 움직임 유지). 저장한 경로 반환."""
+    from PIL import ImageSequence
+
+    dst.parent.mkdir(parents=True, exist_ok=True)
+    with Image.open(src) as im:
+        if getattr(im, "is_animated", False):
+            # 1차: 원래 색상표 장면에 글씨를 직접 그림 (색 재계산 없음 → 화질·용량 거의 그대로)
+            out = dst.with_suffix(".gif")
+            frames, durs = [], []
+            for fr in ImageSequence.Iterator(im):
+                durs.append(fr.info.get("duration", im.info.get("duration", 100)))
+                p = fr.copy()
+                if p.mode != "P":
+                    p = p.convert("RGB").quantize(256)
+                _draw_signature_palette(p, text)
+                frames.append(p)
+            frames[0].save(out, save_all=True, append_images=frames[1:], duration=durs,
+                           loop=im.info.get("loop", 0), disposal=1)
+            if out.stat().st_size <= GIF_MAX:
+                return out
+            # 2차: 네이버는 큰 GIF(25MB)를 안 받음(실측, 16MB 는 됨) → 19MB 넘으면 크기를 줄여 다시 저장
+            src_rgb = [(fr.convert("RGB"), fr.info.get("duration", im.info.get("duration", 100)))
+                       for fr in ImageSequence.Iterator(im)]
+            loop = im.info.get("loop", 0)
+            out = dst.with_suffix(".gif")
+            scale = 1.0
+            for _ in range(5):
+                frames = []
+                for rgb, _d in src_rgb:
+                    if scale < 1:
+                        rgb = rgb.resize((int(rgb.width * scale), int(rgb.height * scale)), Image.LANCZOS)
+                    frames.append(_draw_signature(rgb, text).convert("RGB")
+                                  .quantize(256, method=Image.Quantize.MEDIANCUT, dither=Image.Dither.NONE))
+                frames[0].save(out, save_all=True, append_images=frames[1:], duration=[d for _, d in src_rgb],
+                               loop=loop, optimize=True, disposal=1)
+                size = out.stat().st_size
+                if size <= GIF_MAX:
+                    return out
+                scale *= (GIF_MAX / size) ** 0.5 * 0.95
+            raise RuntimeError(f"GIF 용량을 줄이지 못함: {src.name}")
+        img = ImageOps.exif_transpose(im).convert("RGB")
+    out = dst.with_suffix(".jpg")
+    _draw_signature(img, text).convert("RGB").save(out, quality=92)
+    return out
 
 
 def preview(src: Path, out_dir: Path) -> list[list[float]]:
