@@ -28,12 +28,17 @@
     {% for b in p.draft.blocks %}
       <div class="block b-{{ b.type }}">
         {% if b.type == 'photo' %}
-          {% if b.file.lower().endswith(('.heic','.heif')) %}<div class="vid">🖼️ {{ b.file }}</div>
-          {% else %}<img src="/media/{{ p.id }}/{{ b.file }}" loading="lazy">{% endif %}
+          {% set files = b.files or [b.file] %}
+          <div class="{{ 'strip' if files|length > 1 else '' }}">
+          {% for f in files %}
+            {% if f.lower().endswith(('.heic','.heif')) %}<div class="vid">🖼️ {{ f }}</div>
+            {% else %}<img src="/media/{{ p.id }}/{{ f }}" loading="lazy">{% endif %}
+          {% endfor %}
+          </div>
         {% elif b.type == 'video' %}<div class="vid">🎬 {{ b.file }}</div>
         {% elif b.type == 'divider' %}<hr>
         {% else %}
-          <small class="tag">{{ {'text':'본문','heading':'소제목','quote':'인용구'}[b.type] }}</small>
+          <small class="tag">{{ {'text':'본문','bold':'굵게','quote':'인용구'}[b.type] }}</small>
           <textarea name="block_{{ loop.index0 }}" rows="{{ [b.text.count('\n') + 2, 14]|min }}">{{ b.text }}</textarea>
         {% endif %}
         <label class="del"><input type="checkbox" name="delete" value="{{ loop.index0 }}"> 빼기</label>

@@ -200,7 +200,7 @@ def edit_draft(pid):
     draft["title"] = request.form.get("title", draft["title"]).strip()
     for i, b in enumerate(draft["blocks"]):
         key = f"block_{i}"
-        if key in request.form and b["type"] in ("text", "heading", "quote"):
+        if key in request.form and b["type"] in ("text", "bold", "quote"):
             b["text"] = request.form[key].replace("\r\n", "\n").strip()
     deleted = set(request.form.getlist("delete"))
     draft["blocks"] = [b for i, b in enumerate(draft["blocks"]) if str(i) not in deleted]

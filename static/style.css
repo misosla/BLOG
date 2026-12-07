@@ -31,7 +31,8 @@ button:disabled { opacity: .6; }
 .block { margin: 10px 0; position: relative; }
 .block img { max-width: 100%; border-radius: 8px; }
 .block textarea { text-align: center; }
-.block.b-heading textarea { font-weight: 700; font-size: 17px; }
+.block.b-bold textarea { font-weight: 700; }
+.strip { display: flex; gap: 4px; } .strip img { flex: 1; min-width: 0; object-fit: cover; }
 .block.b-quote textarea { background: #f7f7f7; font-size: 13px; }
 .block .tag { position: absolute; left: 6px; top: 2px; color: #aaa; font-size: 11px; }
 .del { position: absolute; right: 6px; top: -4px; margin: 0; font-size: 11px; font-weight: 400; color: #aaa; }

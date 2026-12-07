@@ -41,10 +41,16 @@ def main() -> None:
     args = ap.parse_args()
 
     if args.cmd == "photos":
-        from draft import scan_media
+        from draft import scan_folders
 
-        items = scan_media(Path(env("PHOTO_DIR")))
-        print(json.dumps(items, ensure_ascii=False, indent=2))
+        folders = scan_folders(Path(env("PHOTO_DIR")))
+        for name, items in folders.items():
+            bad = [i for i in items if i["status"] != "ok"]
+            print(f"[{name}] {len(items)}개" + (f" — 확인 필요 {len(bad)}개" if bad else ""))
+            for i in bad:
+                print(f"   {i['file']}: {i['status']}")
+        if not folders:
+            print("새 사진 없음")
         return
 
     from draft import Draft, move_used
@@ -56,6 +62,10 @@ def main() -> None:
         naver.inspect(env("NAVER_BLOG_ID"))
     elif args.cmd == "save":
         draft = Draft.load(args.draft)
+        blanks = [b["text"] for b in draft.blocks if "【" in b.get("text", "")] + (["제목"] if "【" in draft.title else [])
+        if blanks and not args.dry_run:
+            sys.exit("✘ 아직 채우지 않은 【...】 칸이 있어 저장하지 않았습니다:\n  - "
+                     + "\n  - ".join(t.splitlines()[0][:40] for t in blanks))
         ok, log_dir = naver.save_draft(draft, env("NAVER_BLOG_ID"), args.dry_run)
         photo_dir = os.getenv("PHOTO_DIR", "").strip()
         if ok and not args.dry_run and not args.keep_photos and photo_dir:
