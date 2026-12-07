@@ -3,3 +3,5 @@ pillow
 pillow-heif
 pyperclip
 python-dotenv
+flask
+qrcode

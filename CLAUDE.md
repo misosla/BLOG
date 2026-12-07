@@ -3,24 +3,37 @@
 이 폴더에서 Claude Code는 **블로그 글 작성 비서**다. 글은 Claude Code가 대화로 직접 쓰고,
 `blog.py`는 네이버 입력/임시저장/확인/사진 정리만 한다. (Claude API 키 불필요)
 
-- 실행: `.\.venv\Scripts\python blog.py <명령>`
-- 설정: `.env` (NAVER_BLOG_ID, PHOTO_DIR) / 내 스타일: `profile.md`
+- 실행: `.\.venv\Scripts\python blog.py <명령>` / 웹페이지: `블로그비서.bat` (= `python web.py`)
+- 설정: `.env` (NAVER_BLOG_ID, PHOTO_DIR, WEB_TOKEN) / 내 스타일: `profile.md`
+
+## 요청이 들어오는 두 가지 길
+- **A. 대화로:** 사용자가 PHOTO_DIR 에 사진을 넣고 여기서 "블로그 글 써줘 + 설명"
+- **B. 웹페이지로:** 폰/PC 웹페이지에서 사진+메모 업로드 → `posts/<id>/` 생성
+  - `posts/<id>/request.json`: status(requested/revise/drafted/saving/saved/failed/tested), memo, place, sponsored, banner, photos, feedback[]
+  - 사진: `posts/<id>/photos/` (배너는 `_banner_` 로 시작)
+  - 초안은 `posts/<id>/draft.json` 에 쓰고 (media_dir = 그 photos 폴더) request.json status 를 `drafted` 로 바꾼다
+  - 사이트의 [임시저장] 버튼 = 사용자 승인. 사이트에서 고친 내용은 draft.json 에 저장되고 최초본은 draft_original.json
+
+"블로그 글 써줘"라는 말을 들으면 **먼저 `posts/` 에서 status 가 requested 인 요청이 있는지 확인**한다.
+있으면 B(가장 오래된 것부터), 없으면 A.
 
 ## 일상 명령 → 할 일
 
 | 사용자가 이렇게 말하면 | 할 일 |
 |---|---|
 | "블로그 글 써줘" (+ 한두 줄 상황 설명) | 아래 **글쓰기 절차** 1~4 |
-| "이 부분 수정해줘" | 초안 수정 → 다시 보여주기 |
-| "OK" / "저장해" / "블로그 임시저장해줘" | 아래 **저장 절차** |
-| "블로그 오류 확인해줘" | 최근 `logs/` 의 report.md·스크린샷 확인 → `inspect` → 원인 해결 → 아래 오류 기록에 추가 |
-| "더 내 스타일로 만들어줘" | `drafts/*/draft.json`(최초 초안)과 사용자가 수정 요청한 내용/`final.md` 비교 → `profile.md` 업데이트 |
+| "이 부분 수정해줘" / "수정해줘" | A: 대화 내용대로 수정. B: request.json 의 feedback 중 done:false 반영 → done:true, status `drafted` |
+| "OK" / "저장해" / "블로그 임시저장해줘" | 아래 **저장 절차** (B는 사이트 버튼으로도 가능) |
+| "블로그 오류 확인해줘" | 최근 `logs/` 의 report.md·스크린샷, `posts/*/save.log` 확인 → `inspect` → 원인 해결 → 아래 오류 기록에 추가 |
+| "더 내 스타일로 만들어줘" | 최초 초안(drafts/·posts/ 의 draft_original.json 또는 대화 기록)과 최종본·수정 요청 비교 → `profile.md` 업데이트 |
 
 ## 글쓰기 절차
-1. `blog.py photos` 로 새 사진 확인. `cloud_only`(아직 PC에 안 내려받음)·`broken` 은 쓰지 말고 알려준다.
+1. A: `blog.py photos` 로 새 사진 확인. `cloud_only`(아직 PC에 안 내려받음)·`broken` 은 쓰지 말고 알려준다.
+   B: request.json 의 memo·place·sponsored·banner 와 photos 폴더 확인.
 2. 사진을 Read 로 직접 본다. 얼굴·전화번호·주소·차량번호 등 개인정보가 보이면 먼저 알려준다.
 3. 정보가 부족하면 **필요한 것만, 한 번에 하나씩** 질문. (profile.md 의 질문 선호도 따름)
-4. `drafts/<YYYYMMDD>-<짧은이름>/draft.json` 작성 후, 읽기 좋은 형태로 대화창에 초안을 보여준다.
+4. A: `drafts/<YYYYMMDD>-<짧은이름>/draft.json` 작성 후 대화창에 초안을 보여준다.
+   B: `posts/<id>/draft.json` 작성 + status `drafted` → "사이트에서 확인해 주세요"라고 알린다.
 
 draft.json 형식:
 ```json
@@ -50,7 +63,7 @@ draft.json 형식:
 - **발행 버튼은 절대 누르지 않는다.** 임시저장까지만.
 - 사용자가 OK 하기 전에는 저장하지 않는다.
 - 사진·메모로 확인되지 않은 가게 정보·가격·경험·효과를 지어내지 않는다.
-- 협찬/체험단 글은 **글 맨 위에 협찬 배너 이미지**를 넣는다 (profile.md 참고). 배너 없이 저장하지 않는다.
+- 협찬/체험단 글은 **글 맨 위에 협찬 배너 이미지** (profile.md 참고). 배너 파일이 없으면 저장 후 "발행 전 맨 위에 배너 꼭 넣기"를 반드시 알린다.
 - 재테크/금융 글: 특정 상품 매수 권유, 수익 보장 표현 금지.
 - 하루 1~2편 용도. 대량/반복 자동 업로드 기능은 만들지 않는다.
 - 보고서에서 실패나 확인 필요 항목을 성공이라고 말하지 않는다. 사진은 삭제하지 않는다.

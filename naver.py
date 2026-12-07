@@ -344,8 +344,12 @@ def save_draft(draft: Draft, blog_id: str, dry_run: bool) -> tuple[bool, Path]:
 
             if dry_run:
                 res["임시저장"] = ("해당 없음", "테스트 모드 - 저장 안 함")
-                print(_report(res))
-                input("\n테스트 모드: 저장하지 않았습니다. 브라우저 화면을 확인한 뒤 Enter 를 누르면 닫힙니다. ")
+                print(_report(res), flush=True)
+                print("\n테스트 모드: 저장하지 않았습니다. 브라우저 화면을 확인한 뒤 창을 닫아주세요. (최대 30분)", flush=True)
+                try:
+                    page.wait_for_event("close", timeout=30 * 60_000)
+                except PWTimeout:
+                    pass
             else:
                 before = _save_count(page, ed)
                 print("▶ 임시저장")
@@ -365,7 +369,10 @@ def save_draft(draft: Draft, blog_id: str, dry_run: bool) -> tuple[bool, Path]:
             except Exception:
                 pass
         finally:
-            ctx.close()
+            try:
+                ctx.close()
+            except Exception:
+                pass
 
     report = _report(res)
     log.write("report.md", report)

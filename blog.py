@@ -57,8 +57,9 @@ def main() -> None:
     elif args.cmd == "save":
         draft = Draft.load(args.draft)
         ok, log_dir = naver.save_draft(draft, env("NAVER_BLOG_ID"), args.dry_run)
-        if ok and not args.dry_run and not args.keep_photos:
-            moved = move_used(draft.media_files(), Path(env("PHOTO_DIR")))
+        photo_dir = os.getenv("PHOTO_DIR", "").strip()
+        if ok and not args.dry_run and not args.keep_photos and photo_dir:
+            moved = move_used(draft.media_files(), Path(photo_dir))
             print(f"✔ 사용한 사진 {len(moved)}개를 '다 쓴 사진' 폴더로 옮겼습니다.")
         sys.exit(0 if ok else 1)
 

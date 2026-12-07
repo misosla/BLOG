@@ -1,0 +1,64 @@
+{% extends "base.html" %}
+{% block body %}
+<section class="card">
+  <h2>새 글 요청</h2>
+  <form action="/new" method="post" enctype="multipart/form-data" id="newform">
+    <label class="drop">
+      <span>📸 사진 · 영상 선택 (여러 장)</span>
+      <input type="file" name="photos" accept="image/*,video/*" multiple required id="photos">
+    </label>
+    <div id="preview" class="thumbs"></div>
+
+    <label>메모 <small>어디, 누구랑, 맛/느낌, 아쉬운 점, 가격 등 한두 줄</small>
+      <textarea name="memo" rows="4" placeholder="어제 남친이랑 간 동성로 카페! 내돈내산, 크로플 맛있었는데 의자가 불편했음"></textarea>
+    </label>
+    <label>장소 이름 <small>(지도 첨부용, 선택)</small>
+      <input type="text" name="place" placeholder="랑데자뷰 대구동성로점">
+    </label>
+
+    <label class="check"><input type="checkbox" name="sponsored" id="sponsored"> 협찬 / 체험단 글이에요</label>
+    <label class="drop small" id="bannerbox" hidden>
+      <span>🏷️ 협찬 배너 이미지 (없으면 나중에 직접 넣기)</span>
+      <input type="file" name="banner" accept="image/*">
+    </label>
+
+    <button type="submit" class="primary" id="submit">요청 보내기</button>
+  </form>
+</section>
+
+<section class="card">
+  <h2>내 글</h2>
+  {% for p in posts %}
+    <a class="row" href="/post/{{ p.id }}">
+      <span class="status s-{{ p.status }}">{{ p.status_label }}</span>
+      <b>{{ p.draft.title if p.draft else (p.memo[:40] or p.id) }}</b>
+      <small>{{ p.created[:16].replace('T',' ') }} · 사진 {{ p.photos|length }}장{% if p.sponsored %} · 협찬{% endif %}</small>
+    </a>
+  {% else %}
+    <p class="muted">아직 요청한 글이 없어요.</p>
+  {% endfor %}
+</section>
+
+<section class="card muted pc-only">
+  <h3>📱 폰으로 접속 (같은 와이파이)</h3>
+  <img src="/qr.svg" alt="QR" class="qr">
+  <p><small>{{ phone_url }}</small></p>
+</section>
+
+<script>
+const photos = document.getElementById('photos'), preview = document.getElementById('preview');
+photos.addEventListener('change', () => {
+  preview.innerHTML = '';
+  [...photos.files].forEach(f => {
+    const el = f.type.startsWith('image/') ? Object.assign(document.createElement('img'), {src: URL.createObjectURL(f)})
+                                           : Object.assign(document.createElement('div'), {textContent: '🎬', className: 'vid'});
+    preview.appendChild(el);
+  });
+});
+const sp = document.getElementById('sponsored');
+sp.addEventListener('change', () => document.getElementById('bannerbox').hidden = !sp.checked);
+document.getElementById('newform').addEventListener('submit', () => {
+  const b = document.getElementById('submit'); b.disabled = true; b.textContent = '업로드 중… 잠시만요';
+});
+</script>
+{% endblock %}
