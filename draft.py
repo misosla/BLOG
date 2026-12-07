@@ -25,7 +25,8 @@ USED_DIR_NAME = "다 쓴 사진"
 #   text(본문) / bold(굵은 소제목 한 줄) / quote(포스트잇 인용구: 첫 줄 크게, 나머지 작게) / divider(구분선)
 #   photo: {"file": "a.jpg"} 1장  또는  {"files": ["a.jpg", "b.jpg"]} 2~3장 콜라주
 #   video: {"file": "a.mov"}
-BLOCK_TYPES = {"text", "bold", "quote", "divider", "photo", "video"}
+#   place: {"query": "가게 이름"} 지도를 이 위치에 첨부 (본문 중간에 넣고 싶을 때)
+BLOCK_TYPES = {"text", "bold", "quote", "divider", "photo", "video", "place"}
 
 
 @dataclass
@@ -37,6 +38,9 @@ class Draft:
     media_dir: str = ""               # photo/video 블록의 file 이 상대경로면 이 폴더 기준
     align: str = "center"             # 본문 정렬 (center / left)
     font_size: int | None = None      # 본문 글자 크기 (None = 기본 15)
+    # 얼굴 모자이크: {"파일명": [[x, y, w, h], ...]} (0~1 비율). 검수해서 정한 영역만 모자이크.
+    # 목록에 없는 사진은 자동 검출된 얼굴을 전부 모자이크 (놓치는 것보다 과하게 가리는 쪽이 안전)
+    mosaic: dict = field(default_factory=dict)
 
     @classmethod
     def load(cls, path: Path) -> "Draft":
@@ -76,6 +80,9 @@ class Draft:
                 for f in files:
                     if not f.exists():
                         raise ValueError(f"파일 없음: {f}")
+            elif b["type"] == "place":
+                if not b.get("query", "").strip():
+                    raise ValueError(f"{i}번째 장소 블록 query 가 비어 있음")
             elif b["type"] != "divider" and not b.get("text", "").strip():
                 raise ValueError(f"{i}번째 블록 text 가 비어 있음")
 

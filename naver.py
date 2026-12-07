@@ -276,8 +276,18 @@ def _upload_photos(page: Page, ed: Page | Frame, paths: list[Path]) -> None:
     """1장이면 일반 사진, 2장 이상이면 '사진 첨부 방식' 팝업에서 콜라주 선택."""
     comp = SEL["c_image"] if len(paths) == 1 else SEL["c_group"]
     before = ed.locator(comp).count()
-    with page.expect_file_chooser() as fc:
-        _click_tool(page, ed, "btn_image")
+    for attempt in range(4):  # 큰 GIF 등 앞 사진 처리 중이면 파일 선택창이 안 뜰 때가 있음(실측) → 기다렸다 재시도
+        try:
+            with page.expect_file_chooser(timeout=20000) as fc:
+                _click_tool(page, ed, "btn_image")
+            break
+        except PWTimeout:
+            if attempt == 3:
+                raise
+            print(f"  (사진 선택창 안 뜸, 재시도 {attempt + 1}/3)", flush=True)
+            page.keyboard.press("Escape")
+            time.sleep(5)
+            _cursor_to_end(page, ed)
     fc.value.set_files([str(p) for p in paths])
     if len(paths) > 1:
         ed.locator(SEL["opt_collage"]).first.click(timeout=20000)
@@ -336,8 +346,18 @@ def _choose(page: Page, ed: Page | Frame, button_key: str, option_sel: str) -> N
     raise RuntimeError(f"툴바 메뉴 선택 실패: {button_key} → {option_sel}")
 
 
-def _uploadable(path: Path, tmp: Path) -> Path:
-    if path.suffix.lower() in {".jpg", ".jpeg", ".png", ".gif", ".mp4", ".mov", ".avi", ".m4v"}:
+def _uploadable(path: Path, tmp: Path, draft: Draft | None = None) -> Path:
+    ext = path.suffix.lower()
+    if ext in {".jpg", ".jpeg", ".png", ".webp", ".heic", ".heif"}:
+        import mosaic  # 얼굴 모자이크 (원본은 그대로, 사본을 올림)
+
+        boxes = draft.mosaic.get(path.name) if draft else None
+        out = tmp / f"m_{path.stem}.jpg"
+        n = mosaic.mosaic_file(path, out, boxes)
+        if n:
+            print(f"  모자이크 {n}곳: {path.name}", flush=True)
+            return out
+    if ext in {".jpg", ".jpeg", ".png", ".gif", ".mp4", ".mov", ".avi", ".m4v"}:
         return path
     out = tmp / (path.stem + ".jpg")  # HEIC/WEBP → JPG
     with Image.open(path) as img:
@@ -360,7 +380,12 @@ def _insert_block(page: Page, ed: Page | Frame, b: dict, draft: Draft, tmp: Path
         page.keyboard.press("Enter")
         _set_bold(page, ed, False)
     elif t == "photo":
-        _upload_photos(page, ed, [_uploadable(p, tmp) for p in draft.block_files(b)])
+        _upload_photos(page, ed, [_uploadable(p, tmp, draft) for p in draft.block_files(b)])
+    elif t == "place":
+        try:  # 지도 실패로 글 전체를 멈추지 않음 (검증표에 실패로 표시됨)
+            _insert_place(page, ed, b["query"])
+        except Exception as e:
+            print(f"  ✘ 장소 첨부 실패: {e}", flush=True)
     elif t == "video":
         _upload_video(page, ed, draft.media_path(b["file"]))
     elif t == "divider":
@@ -387,15 +412,34 @@ def _insert_place(page: Page, ed: Page | Frame, query: str) -> None:
     _click_tool(page, ed, "btn_place")
     time.sleep(1)
     popup = ed.locator(".se-popup-placesMap")
-    popup.locator("input.react-autosuggest__input").first.fill(query)
-    popup.locator(".se-place-search-button").first.click()
-    item = popup.locator(".se-place-map-search-result-item").first
-    item.wait_for(timeout=10000)
-    item.hover()
-    item.locator(".se-place-add-button").first.click(timeout=5000)
-    time.sleep(0.5)
-    popup.locator(".se-popup-button-confirm").first.click(timeout=5000)
-    _wait_count(ed, SEL["c_place"], before, "장소", 15)
+    try:
+        item = popup.locator(".se-place-map-search-result-item").first
+        for attempt in range(3):  # 검색 결과가 가끔 안 뜸(실측) → 다시 검색
+            box = popup.locator("input.react-autosuggest__input").first
+            box.fill("")
+            box.fill(query)
+            time.sleep(0.5)
+            popup.locator(".se-place-search-button").first.click()
+            try:
+                item.wait_for(timeout=7000)
+                break
+            except PWTimeout:
+                print(f"  (장소 검색 결과 없음, 재시도 {attempt + 1}/3)", flush=True)
+        else:
+            raise RuntimeError(f"장소 검색 결과 없음: {query}")
+        item.hover()
+        item.locator(".se-place-add-button").first.click(timeout=5000)
+        time.sleep(0.5)
+        popup.locator(".se-popup-button-confirm").first.click(timeout=5000)
+        _wait_count(ed, SEL["c_place"], before, "장소", 15)
+    finally:
+        if popup.count() and popup.first.is_visible():  # 실패 시 팝업이 남아 태그 입력까지 막지 않게
+            close = popup.locator("button.se-popup-close-button, .se-popup-close")
+            if close.count():
+                close.first.click()
+            else:
+                page.keyboard.press("Escape")
+            time.sleep(0.5)
 
 
 # ---------- 확인 ----------
@@ -458,8 +502,10 @@ def _verify(ed: Page | Frame, draft: Draft) -> dict:
         res["태그"] = ("성공", "본문 하단 해시태그") if ok else ("실패", "본문에 해시태그 없음")
     else:
         res["태그"] = ("해당 없음", "")
-    if draft.place:
-        res["장소 및 지도"] = ("성공", "") if ed.locator(SEL["c_place"]).count() else ("실패", "지도 컴포넌트 없음")
+    want_places = (1 if draft.place else 0) + sum(b["type"] == "place" for b in draft.blocks)
+    if want_places:
+        got = ed.locator(SEL["c_place"]).count()
+        res["장소 및 지도"] = ("성공", f"{got}개") if got >= want_places else ("실패", f"지도 {got}/{want_places}개")
     else:
         res["장소 및 지도"] = ("해당 없음", "")
     return res
