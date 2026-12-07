@@ -294,20 +294,35 @@ def _upload_photos(page: Page, ed: Page | Frame, paths: list[Path]) -> None:
     _wait_count(ed, comp, before, f"사진 {', '.join(p.name for p in paths)}", timeout=120)
 
 
-def _upload_video(page: Page, ed: Page | Frame, path: Path) -> None:
-    """(아직 실측 안 함) 동영상 업로드 후 뜨는 팝업은 '확인'으로 닫는다."""
+def _upload_video(page: Page, ed: Page | Frame, path: Path, title: str) -> None:
+    """동영상 (2026-12-08 실측): 영상 버튼 → 업로더 팝업 '동영상 추가' → 파일 → 제목(필수) 입력
+    → 업로드 끝날 때까지 대기 → '완료' → 본문에 영상 컴포넌트 생김."""
     before = ed.locator(SEL["c_video"]).count()
-    with page.expect_file_chooser() as fc:
-        _click_tool(page, ed, "btn_video")
+    _click_tool(page, ed, "btn_video")
+    add = ed.locator("button.nvu_btn_append.nvu_local, button.nvu_btn_append.nvu_btn_local").first
+    add.wait_for(timeout=15000)
+    with page.expect_file_chooser(timeout=20000) as fc:
+        add.click()
     fc.value.set_files(str(path))
+    box = ed.locator("input.nvu_inp").first
+    box.wait_for(timeout=30000)
+    box.fill(title[:40])
     deadline = time.time() + 600
-    while ed.locator(SEL["c_video"]).count() <= before:
+    submit = ed.locator("button.nvu_btn_submit").first
+    state = ed.locator(".nvu_state").first  # 업로드 진행중 → 대표 이미지 추출중 → 업로드 완료 (실측 약 12초)
+    while True:
+        st = (state.inner_text() if state.count() else "").strip()
+        if "완료" in st:
+            break
+        if "실패" in st or "오류" in st:
+            raise RuntimeError(f"영상 업로드 실패: {path.name} ({st})")
         if time.time() > deadline:
-            raise RuntimeError(f"영상 첨부 확인 실패: {path.name}")
-        confirm = ed.locator(".se-popup .se-popup-button-confirm")
-        if confirm.count() and confirm.first.is_visible() and confirm.first.is_enabled():
-            confirm.first.click()
-        time.sleep(1)
+            raise RuntimeError(f"영상 업로드 시간 초과: {path.name}")
+        time.sleep(2)
+    if not box.input_value().strip():  # 업로드 중 제목이 지워졌으면 다시
+        box.fill(title[:40])
+    submit.click()
+    _wait_count(ed, SEL["c_video"], before, f"영상 {path.name}", timeout=120)
     time.sleep(1)
 
 
@@ -395,7 +410,7 @@ def _insert_block(page: Page, ed: Page | Frame, b: dict, draft: Draft, tmp: Path
         except Exception as e:
             print(f"  ✘ 장소 첨부 실패: {e}", flush=True)
     elif t == "video":
-        _upload_video(page, ed, draft.media_path(b["file"]))
+        _upload_video(page, ed, draft.media_path(b["file"]), b.get("title") or draft.title)
     elif t == "divider":
         before = ed.locator(SEL["c_divider"]).count()
         _click_tool(page, ed, "btn_divider")
