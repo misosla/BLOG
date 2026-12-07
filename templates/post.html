@@ -37,6 +37,7 @@
           </div>
         {% elif b.type == 'video' %}<div class="vid">🎬 {{ b.file }}</div>
         {% elif b.type == 'divider' %}<hr>
+        {% elif b.type == 'place' %}<div class="vid">🗺️ 지도: {{ b.query }}</div>
         {% else %}
           <small class="tag">{{ {'text':'본문','bold':'굵게','quote':'인용구'}[b.type] }}</small>
           <textarea name="block_{{ loop.index0 }}" rows="{{ [b.text.count('\n') + 2, 14]|min }}">{{ b.text }}</textarea>

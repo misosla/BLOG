@@ -32,7 +32,7 @@
     <a class="row" href="/post/{{ p.id }}">
       <span class="status s-{{ p.status }}">{{ p.status_label }}</span>
       <b>{{ p.draft.title if p.draft else (p.memo[:40] or p.id) }}</b>
-      <small>{{ p.created[:16].replace('T',' ') }} · 사진 {{ p.photos|length }}장{% if p.sponsored %} · 협찬{% endif %}</small>
+      <small>{{ (p.created or '')[:16].replace('T',' ') }} · 사진 {{ p.photos|length }}장{% if p.sponsored %} · 협찬{% endif %}</small>
     </a>
   {% else %}
     <p class="muted">아직 요청한 글이 없어요.</p>
