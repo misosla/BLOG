@@ -17,10 +17,16 @@
     </label>
 
     <label class="check"><input type="checkbox" name="sponsored" id="sponsored"> 협찬 / 체험단 글이에요</label>
-    <label class="drop small" id="bannerbox" hidden>
-      <span>🏷️ 협찬 배너 이미지 (없으면 나중에 직접 넣기)</span>
-      <input type="file" name="banner" accept="image/*">
-    </label>
+    <div id="sponsorbox" hidden>
+      <label class="drop small">
+        <span>🏷️ 협찬 배너 이미지 (없으면 글 맨 위에 협찬 문구만 넣어요)</span>
+        <input type="file" name="banner" accept="image/*">
+      </label>
+      <label class="check"><input type="checkbox" name="no_cons" checked> 아쉬운 점은 빼고 쓰기</label>
+    </div>
+
+    <label class="check"><input type="checkbox" name="auto" checked> ✨ 자동으로 글 쓰고 네이버에 <b>임시저장</b>까지 (발행은 직접)</label>
+    <p class="muted"><small>메모에 적은 내용만 써요. 맛·에피소드·아쉬운 점을 자세히 적을수록 글이 풍성해져요.</small></p>
 
     <button type="submit" class="primary" id="submit">요청 보내기</button>
   </form>
@@ -56,7 +62,7 @@ photos.addEventListener('change', () => {
   });
 });
 const sp = document.getElementById('sponsored');
-sp.addEventListener('change', () => document.getElementById('bannerbox').hidden = !sp.checked);
+sp.addEventListener('change', () => document.getElementById('sponsorbox').hidden = !sp.checked);
 document.getElementById('newform').addEventListener('submit', () => {
   const b = document.getElementById('submit'); b.disabled = true; b.textContent = '업로드 중… 잠시만요';
 });

@@ -40,3 +40,6 @@ button:disabled { opacity: .6; }
 pre#log { white-space: pre-wrap; font-size: 12px; background: #222; color: #ddd; padding: 10px; border-radius: 10px; max-height: 300px; overflow: auto; }
 pre#log:empty { display: none; }
 @media (max-width: 600px) { .pc-only { display: none; } }
+.err { color: #c0392b; background: #fdecea; padding: 8px 10px; border-radius: 10px; }
+pre.notes { white-space: pre-wrap; text-align: left; font-family: inherit; font-size: 14px; margin: 0; }
+.s-writing { background: #e8f0ff; color: #2d5bd1; }

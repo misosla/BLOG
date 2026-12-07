@@ -3,6 +3,8 @@
 {% block body %}
 <section class="card">
   <span class="status s-{{ p.status }}" id="status">{{ p.status_label }}</span>
+  {% if p.error %}<p class="err">⚠️ {{ p.error }}</p>{% endif %}
+  {% if p.status == 'saved' %}<p>✔ 네이버 앱 → 글쓰기 → <b>저장 글</b>에서 확인하고 발행해 주세요.</p>{% endif %}
   <h2>요청 내용</h2>
   <p class="memo">{{ p.memo or '(메모 없음)' }}</p>
   {% if p.place %}<p>📍 {{ p.place }}</p>{% endif %}
@@ -17,9 +19,16 @@
 
 {% if not p.draft %}
 <section class="card hint">
-  <p>PC의 클로드코드에 <b>"블로그 글 써줘"</b> 라고 말해주세요.<br>질문에 답하면 초안이 여기에 나타나요.</p>
+  {% if p.auto %}<p>✍️ 자동으로 글을 쓰고 있어요. 사진이 많으면 5~10분 걸려요.<br>이 화면은 자동으로 새로고침돼요.</p>
+  {% else %}<p>PC의 클로드코드에 <b>"블로그 글 써줘"</b> 라고 말해주세요.<br>질문에 답하면 초안이 여기에 나타나요.</p>{% endif %}
 </section>
 {% else %}
+{% if p.notes %}
+<section class="card hint">
+  <h3>📝 클로드 메모</h3>
+  <pre class="notes">{{ p.notes }}</pre>
+</section>
+{% endif %}
 <section class="card" id="draft">
   <h2>초안</h2>
   <form action="/post/{{ p.id }}/edit" method="post">
@@ -86,8 +95,10 @@ async function poll() {
   document.getElementById('status').className = 'status s-' + j.status;
   const log = document.getElementById('log'); if (log) { log.textContent = j.log; log.scrollTop = log.scrollHeight; }
   if (j.status === 'saving') setTimeout(poll, 2000);
-  if (['requested', 'revise'].includes(j.status)) setTimeout(() => location.reload(), 5000);
+  if (['requested', 'revise', 'writing'].includes(j.status)) setTimeout(poll, 5000);
+  if (j.status !== START) location.reload();  // 단계가 바뀌면 화면 새로고침
 }
-{% if p.status in ('saving', 'requested', 'revise') %}poll();{% endif %}
+const START = '{{ p.status }}';
+{% if p.status in ('saving', 'requested', 'revise', 'writing') %}poll();{% endif %}
 </script>
 {% endblock %}

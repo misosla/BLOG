@@ -23,6 +23,7 @@ from dotenv import load_dotenv, set_key
 from flask import Flask, abort, jsonify, redirect, render_template, request, send_from_directory, url_for
 from werkzeug.utils import secure_filename
 
+import auto
 from draft import PHOTO_EXTS, VIDEO_EXTS
 
 ROOT = Path(__file__).parent
@@ -42,8 +43,9 @@ app.config["MAX_CONTENT_LENGTH"] = 2 * 1024**3  # 영상 포함 최대 2GB
 save_lock = threading.Lock()
 
 STATUS_LABEL = {
-    "requested": "요청됨 · 클로드코드에 '블로그 글 써줘'",
-    "revise": "수정 요청됨 · 클로드코드에 '수정해줘'",
+    "requested": "요청됨 · 곧 자동으로 글을 써요",
+    "writing": "✍️ 글 쓰는 중… (몇 분 걸려요)",
+    "revise": "수정 요청됨 · 곧 자동으로 고쳐요",
     "drafted": "초안 완료 · 확인해 주세요",
     "saving": "네이버 입력 중…",
     "saved": "임시저장 완료 ✔",
@@ -105,6 +107,8 @@ def load_post(d: Path) -> dict:
     req["status_label"] = STATUS_LABEL.get(req.get("status"), req.get("status"))
     log = d / "save.log"
     req["log"] = log.read_text(encoding="utf-8", errors="replace") if log.exists() else ""
+    notes = d / "notes.md"
+    req["notes"] = notes.read_text(encoding="utf-8", errors="replace") if notes.exists() else ""
     return req
 
 
@@ -169,6 +173,8 @@ def new_post():
         "memo": request.form.get("memo", "").strip(),
         "place": request.form.get("place", "").strip(),
         "sponsored": bool(request.form.get("sponsored")),
+        "no_cons": bool(request.form.get("no_cons")),      # 협찬 글: 아쉬운 점 빼기
+        "auto": bool(request.form.get("auto")),            # 자동으로 글 쓰고 임시저장 (= 저장 승인)
         "banner": banner[0] if banner else None,
         "photos": photos,
         "feedback": [],
@@ -214,9 +220,10 @@ def feedback(pid):
     d = post_dir(pid)
     req = read_json(d / "request.json")
     text = request.form.get("feedback", "").strip()
-    if text:
+    if text and req.get("status") not in ("writing", "saving"):
         req.setdefault("feedback", []).append({"at": datetime.now().isoformat(timespec="seconds"), "text": text, "done": False})
         req["status"] = "revise"
+        req["auto"] = True  # 수정은 자동으로 (수정 후엔 초안까지만, 저장은 버튼으로)
         write_json(d / "request.json", req)
     return redirect(url_for("post_page", pid=pid))
 
@@ -227,6 +234,8 @@ def save(pid):
     dry = request.form.get("mode") == "test"
     if not (d / "draft.json").exists():
         return jsonify(ok=False, msg="아직 초안이 없어요."), 400
+    if read_json(d / "request.json", {}).get("status") in ("writing", "saving", "requested", "revise"):
+        return jsonify(ok=False, msg="지금 글을 쓰거나 저장하는 중이에요. 끝난 뒤 다시 눌러주세요."), 409
     if not save_lock.acquire(blocking=False):
         return jsonify(ok=False, msg="다른 글을 입력하는 중이에요. 끝난 뒤 다시 눌러주세요."), 409
 
@@ -236,16 +245,11 @@ def save(pid):
 
     def run():
         try:
-            cmd = [sys.executable, str(ROOT / "blog.py"), "save", str(d / "draft.json"), "--keep-photos"]
-            if dry:
-                cmd.append("--dry-run")
-            env = {**os.environ, "PYTHONIOENCODING": "utf-8"}
-            with open(d / "save.log", "w", encoding="utf-8") as log:
-                code = subprocess.call(cmd, cwd=ROOT, stdout=log, stderr=subprocess.STDOUT,
-                                       stdin=subprocess.DEVNULL, env=env)
+            ok = auto.run_save(d, dry)
             r = read_json(d / "request.json")
-            r["status"] = ("tested" if dry else "saved") if code == 0 else "failed"
-            if code == 0 and not dry:
+            r["status"] = ("tested" if dry else "saved") if ok else "failed"
+            r["error"] = None if ok else "네이버 입력/저장 실패 · 로그 확인"
+            if ok and not dry:
                 r["saved_at"] = datetime.now().isoformat(timespec="seconds")
             write_json(d / "request.json", r)
         finally:
@@ -281,4 +285,6 @@ if __name__ == "__main__":
         import webbrowser
 
         threading.Timer(1.5, webbrowser.open, [f"http://127.0.0.1:{PORT}/?t={TOKEN}"]).start()
+    threading.Thread(target=auto.worker, args=(save_lock,), daemon=True).start()
+    print(" 자동 글쓰기 켜짐: 요청이 들어오면 초안 작성 → 네이버 임시저장 (발행은 안 함)")
     app.run(host="0.0.0.0", port=PORT, threaded=True)
