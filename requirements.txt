@@ -7,3 +7,4 @@ flask
 qrcode
 opencv-python-headless
 numpy
+imageio-ffmpeg
