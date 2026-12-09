@@ -107,7 +107,9 @@ web.py 작업기(auto.py)가 `claude -p` 로 아래를 시킨다. 이때는 질�
    - 12~16장면, 총 25~35초. 첫 장면은 제일 눈에 띄는 사진 + 궁금하게 만드는 자막
    - 자막은 짧게(한 줄 15자 안쪽, 최대 2줄), 사용자 말투 그대로. 이모지는 글꼴에 없어서 쓰지 않음
    - 영상은 2~3초만 잘라 1~2개. 마지막 장면 "자세한 후기는 블로그에서!"
-2. `.\.venv\Scripts\python shorts.py drafts\<글>\shorts.json` → `drafts/<글>/shorts.mp4` (1080x1920, 30fps, 무음)
+   - 효과: 장면마다 motion(zoom_in/zoom_out/pan_left/pan_right/punch), trans(fade/slide_left/slide_up/whip/zoom/flash). 첫 장면은 punch, 반전·킥 장면은 flash
+   - 목소리: 장면마다 `say` (자막보다 조금 긴 말하는 문장, ㅋㅋ·기호 빼고). 윈도우 내장 한국어 음성(Heami), PC 안에서만 처리. 총 60초 안쪽 (넘으면 voice_rate 2)
+2. `.\.venv\Scripts\python shorts.py drafts\<글>\shorts.json` → `drafts/<글>/shorts.mp4` (1080x1920, 30fps, 목소리 트랙)
 3. 프레임 몇 장 뽑아 보고 글씨·모자이크 확인 후 경로 알려주기. 음악은 업로드하는 앱(유튜브·인스타·네이버 클립)의 음원으로 넣으라고 안내 (저작권)
 - 사진 얼굴은 draft.json mosaic 그대로, 영상은 프레임마다 자동 모자이크. 업로드는 사용자가 직접
 
