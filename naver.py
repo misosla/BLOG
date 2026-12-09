@@ -543,6 +543,39 @@ def _save_count(page: Page, ed: Page | Frame) -> int | None:
     return None
 
 
+def _saved_list_top(page: Page, ed: Page | Frame) -> tuple[str, str] | None:
+    """'저장 글' 목록을 열어 맨 위 글의 (제목, 날짜)만 읽고 닫는다. 목록 항목은 절대 클릭하지 않음 (불러오기/삭제 방지)."""
+    try:
+        root = page if page.locator(SEL["save_count"]).count() else ed
+        root.locator(SEL["save_count"]).first.click()
+        for r in (page, ed):
+            item = r.locator("ul[aria-label='임시저장된 글'] li").first
+            try:
+                item.wait_for(timeout=5000)
+            except PWTimeout:
+                continue
+            title = item.locator("strong").first.inner_text()
+            date = item.locator("span[class*='date']").first.inner_text()
+            return title, date
+        return None
+    except Exception:
+        return None
+    finally:
+        try:
+            page.keyboard.press("Escape")
+        except Exception:
+            pass
+
+
+def _is_recent(date_text: str, minutes: int = 15) -> bool:
+    from datetime import datetime
+    try:
+        t = datetime.strptime(date_text.strip(), "%Y.%m.%d %H:%M")
+    except ValueError:
+        return False
+    return abs((datetime.now() - t).total_seconds()) <= minutes * 60
+
+
 def _report(res: dict) -> str:
     lines = ["| 확인 항목 | 처리 결과 | 비고 |", "|---|---|---|"]
     lines += [f"| {k} | {v[0]} | {v[1]} |" for k, v in res.items()]
@@ -610,10 +643,17 @@ def save_draft(draft: Draft, blog_id: str, dry_run: bool) -> tuple[bool, Path]:
                 time.sleep(3)
                 after = _save_count(page, ed)
                 log.shot(page, "저장후")
-                if before is not None and after is not None:
-                    res["임시저장"] = ("성공", f"저장 글 {before}→{after}") if after > before else ("실패", f"저장 글 수 변화 없음 ({before})")
+                if before is not None and after is not None and after > before:
+                    res["임시저장"] = ("성공", f"저장 글 {before}→{after}")
                 else:
-                    res["임시저장"] = ("확인 필요", "저장 글 수를 읽지 못함 - 네이버 '저장 글'에서 직접 확인")
+                    # 입력이 길면 네이버 자동저장이 먼저 목록에 올려서 수가 안 늘 수 있음 → 목록 맨 위 제목·시간으로 확인
+                    top = _saved_list_top(page, ed)
+                    if top and top[0].strip() == draft.title.strip() and _is_recent(top[1]):
+                        res["임시저장"] = ("성공", f"저장 글 맨 위에서 확인 ({top[1]}, 수 {before}→{after})")
+                    elif before is not None and after is not None:
+                        res["임시저장"] = ("실패", f"저장 글 수 변화 없음 ({before}), 목록 맨 위: {top}")
+                    else:
+                        res["임시저장"] = ("확인 필요", "저장 글 수를 읽지 못함 - 네이버 '저장 글'에서 직접 확인")
         except Exception as e:
             res["오류"] = ("실패", str(e))
             try:
