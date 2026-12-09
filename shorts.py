@@ -22,6 +22,8 @@ shorts.json (drafts/<글>/ 안에 둠):
 - 사진 얼굴은 draft.json mosaic 그대로(없으면 자동 검출), 영상은 프레임마다 자동 모자이크
 - 원본은 건드리지 않음. 사진이 '다 쓴 사진'으로 옮겨졌어도 자동으로 찾아감
 - 목소리는 say 문장을 마이크로소프트 음성 서버로 보내서 만듦 (인터넷 필요)
+- 내 목소리: "my_voice": "내녹음.m4a" → say 문장들(+outro say)을 순서대로, 문장 사이 1초씩 쉬면서 읽은
+  녹음 파일 하나를 문장별로 잘라서 씀 (AI 음성 안 씀, 인터넷 X). 자막은 say 글자 그대로
 """
 from __future__ import annotations
 
@@ -89,7 +91,39 @@ def _decode(mp3: Path) -> np.ndarray:
     return np.frombuffer(raw, dtype=np.int16).astype(np.float32)
 
 
+def _split_recording(path: Path, n: int) -> list[np.ndarray]:
+    """내가 녹음한 파일 하나(문장 사이 잠깐씩 쉬기)를 n 문장으로 자르기: 가장 긴 쉼 n-1 곳에서 자름."""
+    a = _decode(path)
+    hop = SR // 50                                   # 20ms
+    rms = np.sqrt(np.convolve(a ** 2, np.ones(hop) / hop, "same"))[::hop]
+    loud = rms > max(rms.max() * 0.06, 200)
+    idx = np.nonzero(loud)[0]
+    if len(idx) == 0:
+        raise ValueError(f"녹음에서 목소리를 못 찾음: {path}")
+    gaps, run = [], None                              # (길이, 시작, 끝) 조용한 구간
+    for i in range(idx[0], idx[-1] + 1):
+        if not loud[i]:
+            run = run if run is not None else i
+        elif run is not None:
+            gaps.append((i - run, run, i)); run = None
+    cuts = sorted(sorted(gaps, reverse=True)[: n - 1], key=lambda g: g[1])
+    if len(cuts) < n - 1:
+        raise ValueError(f"녹음에서 문장 {n}개를 못 나눔 (쉼 {len(cuts) + 1}곳) — 문장 사이 1초씩 쉬고 다시 녹음")
+    bounds = [idx[0]] + [c for g in cuts for c in (g[1], g[2])] + [idx[-1] + 1]
+    pad = int(0.06 * SR)
+    return [a[max(0, bounds[2 * k] * hop - pad): bounds[2 * k + 1] * hop + pad] for k in range(n)]
+
+
 def _voice(texts: list[str], spec: dict, tmp: Path) -> list[tuple[np.ndarray, list] | None]:
+    if spec.get("my_voice"):   # 내 목소리 녹음: say 있는 문장 순서대로 읽은 파일 하나
+        rec = Path(spec["my_voice"])
+        rec = rec if rec.is_absolute() else Path(spec["_dir"]) / rec
+        want = [i for i, t in enumerate(texts) if t]
+        parts = _split_recording(rec, len(want))
+        out: list = [None] * len(texts)
+        for i, p in zip(want, parts):
+            out[i] = (p, [])          # 단어 시간은 글자 수 비율로 맞춤
+        return out
     voice = spec.get("voice", "ko-KR-SunHiNeural")
     rate, pitch = spec.get("rate", "+15%"), spec.get("pitch", "+0Hz")
 
@@ -276,6 +310,7 @@ def build(spec_path: Path) -> Path:
     marks = {Path(k).name: v for k, v in (d.get("mosaic") or {}).items()}
     out = spec_path.parent / spec.get("out", "shorts.mp4")
     scenes, outro = spec["scenes"], spec.get("outro") or {}
+    spec["_dir"] = str(spec_path.parent)
     tmp = Path(tempfile.mkdtemp(prefix="shorts_"))
 
     # 1) 목소리
