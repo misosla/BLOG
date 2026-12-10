@@ -26,7 +26,8 @@ USED_DIR_NAME = "다 쓴 사진"
 #   photo: {"file": "a.jpg"} 1장  또는  {"files": ["a.jpg", "b.jpg"]} 2~3장 콜라주
 #   video: {"file": "a.mov"}
 #   place: {"query": "가게 이름"} 지도를 이 위치에 첨부 (본문 중간에 넣고 싶을 때)
-BLOCK_TYPES = {"text", "bold", "quote", "divider", "photo", "video", "place"}
+#   link: {"url": "https://..."} 네이버 '링크' 버튼으로 미리보기 카드 삽입
+BLOCK_TYPES = {"text", "bold", "quote", "divider", "photo", "video", "place", "link"}
 
 
 @dataclass
@@ -86,6 +87,9 @@ class Draft:
             elif b["type"] == "place":
                 if not b.get("query", "").strip():
                     raise ValueError(f"{i}번째 장소 블록 query 가 비어 있음")
+            elif b["type"] == "link":
+                if not b.get("url", "").startswith(("http://", "https://")):
+                    raise ValueError(f"{i}번째 링크 블록 url 이 잘못됨")
             elif b["type"] != "divider" and not b.get("text", "").strip():
                 raise ValueError(f"{i}번째 블록 text 가 비어 있음")
 

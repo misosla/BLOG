@@ -39,6 +39,7 @@ SEL = {
     "canvas_bottom": ".se-canvas-bottom",
     "btn_divider": "button.se-insert-horizontal-line-default-toolbar-button",
     "btn_place": "button.se-map-toolbar-button",
+    "btn_link": "button.se-oglink-toolbar-button",                 # 링크 카드
     "btn_format": "button.se-text-format-toolbar-button",          # 문단 서식 드롭다운
     "opt_heading": "button.se-toolbar-option-text-format-sectionTitle-button",
     "opt_body": "button.se-toolbar-option-text-format-text-button",
@@ -57,6 +58,7 @@ SEL = {
     "c_quote": ".se-components-wrap .se-component.se-quotation",
     "c_divider": ".se-components-wrap .se-component.se-horizontalLine",
     "c_place": ".se-components-wrap .se-component.se-placesMap",
+    "c_link": ".se-components-wrap .se-component.se-oglink",
     "c_heading": ".se-components-wrap .se-component.se-sectionTitle",
 }
 POPUP_CLOSERS = [".se-popup-button-cancel", ".se-help-panel-close-button"]
@@ -409,6 +411,11 @@ def _insert_block(page: Page, ed: Page | Frame, b: dict, draft: Draft, tmp: Path
             _insert_place(page, ed, b["query"])
         except Exception as e:
             print(f"  ✘ 장소 첨부 실패: {e}", flush=True)
+    elif t == "link":
+        try:  # 링크 카드 실패로 글 전체를 멈추지 않음 (검증표에 표시)
+            _insert_link(page, ed, b["url"])
+        except Exception as e:
+            print(f"  ✘ 링크 첨부 실패: {e}", flush=True)
     elif t == "video":
         _upload_video(page, ed, draft.media_path(b["file"]), b.get("title") or draft.title)
     elif t == "divider":
@@ -427,6 +434,23 @@ def _insert_block(page: Page, ed: Page | Frame, b: dict, draft: Draft, tmp: Path
             page.keyboard.press("Enter")
             _choose(page, ed, "btn_fontsize", SEL["opt_fs"].format(size=b.get("small_size", 13)))
             _paste(page, "\n".join(rest))
+
+
+def _insert_link(page: Page, ed: Page | Frame, url: str) -> None:
+    """링크 카드(oglink) (2026-12-10 실측): 링크 버튼 → URL 입력 → 검색 → 미리보기 뜨면 확인."""
+    before = ed.locator(SEL["c_link"]).count()
+    _click_tool(page, ed, "btn_link")
+    popup = ed.locator(".se-popup-oglink").first
+    try:
+        popup.locator("input.se-popup-oglink-input").first.fill(url)
+        popup.locator("button.se-popup-oglink-button").first.click()
+        popup.locator(".se-popup-oglink-preview .se-oglink-title").first.wait_for(timeout=15000)
+        popup.locator(".se-popup-button-confirm").first.click(timeout=5000)
+        _wait_count(ed, SEL["c_link"], before, "링크", 15)
+    finally:
+        if popup.count() and popup.is_visible():
+            popup.locator("button.se-popup-close-button").first.click()
+            time.sleep(0.5)
 
 
 def _insert_place(page: Page, ed: Page | Frame, query: str) -> None:
@@ -519,6 +543,10 @@ def _verify(ed: Page | Frame, draft: Draft) -> dict:
     want_v = sum(1 for b in draft.blocks if b["type"] == "video")
     got_v = ed.locator(SEL["c_video"]).count()
     res["영상"] = ("해당 없음", "") if not want_v else (("성공", "") if got_v == want_v else ("실패", f"{got_v}/{want_v}개"))
+    want_l = sum(1 for b in draft.blocks if b["type"] == "link")
+    if want_l:
+        got_l = ed.locator(SEL["c_link"]).count()
+        res["링크 카드"] = ("성공", f"{got_l}개") if got_l >= want_l else ("실패", f"{got_l}/{want_l}개")
 
     if draft.tags:
         ok = all(_norm(f"#{t}") in body for t in draft.tags)
